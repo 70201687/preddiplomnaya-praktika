@@ -336,6 +336,59 @@ def check_prediction():
     except Exception as exc:
         record("Применение модели", False, f"{type(exc).__name__}: {exc}")
 
+def check_main_entry():
+    """Проверяет, что main.py запускает приложение для работы с моделью."""
+    print("\n" + "=" * 78)
+    print("12. ТОЧКА ВХОДА ПРИЛОЖЕНИЯ")
+    print("=" * 78)
+    path = os.path.join(BASE_DIR, "main.py")
+    if not os.path.exists(path):
+        record("main.py", False, "файл отсутствует")
+        return
+    with open(path, "r", encoding="utf-8") as handle:
+        content = handle.read()
+    launches_app = "streamlit" in content and "streamlit_app.py" in content
+    record("main.py запускает приложение", launches_app,
+           "запуск приложения реализован" if launches_app
+           else "main.py не запускает приложение для работы с моделью")
+    has_choices = "argparse" in content
+    record("main.py поддерживает этапы пайплайна", has_choices,
+           "разбор команд реализован" if has_choices else "команды не предусмотрены")
+
+
+def check_notebook_executed():
+    """Проверяет, что ноутбук содержит результаты выполнения ячеек."""
+    print("\n" + "=" * 78)
+    print("13. ВЫПОЛНЕНИЕ НОУТБУКА")
+    print("=" * 78)
+    found = []
+    for root, dirs, names in os.walk(BASE_DIR):
+        dirs[:] = [d for d in dirs if d not in {".venv", "venv", ".git", "__pycache__", ".idea"}]
+        for name in names:
+            if name.endswith(".ipynb"):
+                found.append(os.path.join(root, name))
+
+    if not found:
+        record("Выполненный ноутбук", False, "файл .ipynb не найден")
+        return
+
+    for path in found:
+        relative = os.path.relpath(path, BASE_DIR)
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                notebook = json.load(handle)
+        except Exception as exc:
+            record(f"Чтение {relative}", False, f"{type(exc).__name__}: {exc}")
+            continue
+
+        cells = notebook.get("cells", [])
+        code_cells = [c for c in cells if c.get("cell_type") == "code"]
+        executed = [c for c in code_cells if c.get("outputs")]
+        ok = bool(code_cells) and len(executed) >= max(1, int(len(code_cells) * 0.8))
+        record(f"Результаты в {relative}", ok,
+               f"выполнено {len(executed)} из {len(code_cells)} ячеек кода"
+               if ok else
+               f"выполнено {len(executed)} из {len(code_cells)} ячеек, требуется выполнить ноутбук")
 
 def check_reports():
     """Проверяет наличие артефактов для отчёта."""
@@ -374,6 +427,8 @@ def main():
     check_requirements()
     check_modules()
     check_prediction()
+    check_main_entry()
+    check_notebook_executed()
     check_reports()
 
     done = sum(1 for _, ok, _ in results if ok)
