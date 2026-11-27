@@ -1,0 +1,20 @@
+Model version: 2
+Algorithm: ensemble
+Representation: wordforms
+Accuracy: 0.7595
+F1-macro: 0.7619
+
+              precision    recall  f1-score   support
+
+    negative     0.7632    0.7010    0.7308      6000
+     neutral     0.6362    0.7197    0.6754      6000
+    positive     0.9027    0.8578    0.8797      6000
+
+    accuracy                         0.7595     18000
+   macro avg     0.7674    0.7595    0.7619     18000
+weighted avg     0.7674    0.7595    0.7619     18000
+
+Confusion matrix:
+[[4206 1712   82]
+ [1209 4318  473]
+ [  96  757 5147]]

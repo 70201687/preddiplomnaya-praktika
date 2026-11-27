@@ -1,150 +1,182 @@
 """
-Модуль оценки качества модели.
-Вычисляет метрики: accuracy, precision, recall, F1-score, confusion matrix.
+Модуль применения обученной модели.
+
+Загружает модель, векторизатор и метаданные, применяет то же представление
+текста, что использовалось при обучении, и выполняет предсказание
+тональности отдельных сообщений и пакетную обработку.
+
 Автор: Пастухова Елизавета Владимировна
 Тема ВКР: Интеллектуальный анализ и прогноз тональности сообщений в социальных сетях
 """
 
+import json
 import os
+
+import joblib
 import numpy as np
-from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
-from tensorflow.keras.models import load_model
-from src.vectorization import load_tokenizer, texts_to_sequences
-from src.preprocessing import preprocess_text
-from src.config import MODELS_DIR, ID_TO_LABEL
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+from src.config import MODELS_DIR, ID_TO_LABEL, MODEL_VERSION
+from src.preprocessing import prepare_corpus
 
 
-def load_trained_model():
+def model_paths(version=None):
+    """Возвращает пути к файлам модели, векторизатора и метаданных."""
+    if version is None:
+        version = MODEL_VERSION
+    return (
+        os.path.join(MODELS_DIR, f"model{version}.pkl"),
+        os.path.join(MODELS_DIR, f"vectorizer_v{version}.pkl"),
+        os.path.join(MODELS_DIR, f"model{version}_meta.json"),
+    )
+
+
+def load_trained_model(version=None):
     """
-    Загружает обученную модель и токенизатор.
+    Загружает модель, векторизатор и метаданные.
+
+    :return: кортеж (model, vectorizer, meta)
     """
-    model_path = os.path.join(MODELS_DIR, "sentiment_model.h5")
+    model_path, vectorizer_path, meta_path = model_paths(version)
 
     if not os.path.exists(model_path):
-        raise FileNotFoundError(f"Модель не найдена по пути: {model_path}")
+        raise FileNotFoundError(
+            f"Модель не найдена: {model_path}. Сначала выполните обучение."
+        )
+    if not os.path.exists(vectorizer_path):
+        raise FileNotFoundError(f"Векторизатор не найден: {vectorizer_path}")
 
-    print(f" Загрузка модели из: {model_path}")
-    model = load_model(model_path)
-    tokenizer = load_tokenizer()
+    model = joblib.load(model_path)
+    vectorizer = joblib.load(vectorizer_path)
 
-    print(" Модель и токенизатор загружены")
-    return model, tokenizer
+    meta = {"representation": "wordforms", "algorithm": "unknown"}
+    if os.path.exists(meta_path):
+        with open(meta_path, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    else:
+        print("Метаданные не найдены, используется представление по умолчанию: wordforms")
+
+    print(f"Модель загружена: {model_path}")
+    print(f"Алгоритм: {meta.get('algorithm')}, представление: {meta.get('representation')}")
+    return model, vectorizer, meta
 
 
-def predict_sentiment(model, tokenizer, text: str):
+def _predict_proba(model, features):
+    """Вычисляет вероятности классов для одиночной модели или ансамбля."""
+    if isinstance(model, dict) and model.get("type") == "soft_voting":
+        weights = model.get("weights", [1.0 / len(model["members"])] * len(model["members"]))
+        total = float(sum(weights))
+        proba = np.zeros((features.shape[0], len(ID_TO_LABEL)))
+        for member, weight in zip(model["members"], weights):
+            proba += (weight / total) * member.predict_proba(features)
+        return proba
+
+    if hasattr(model, "predict_proba"):
+        return model.predict_proba(features)
+
+    decision = model.decision_function(features)
+    if decision.ndim == 1:
+        decision = np.column_stack([-decision, decision])
+    shifted = decision - decision.max(axis=1, keepdims=True)
+    exp = np.exp(shifted)
+    return exp / exp.sum(axis=1, keepdims=True)
+
+
+def predict_sentiment(model, vectorizer, text, meta=None):
     """
-    Предсказывает тональность одного текстового сообщения.
-    Возвращает: (метка класса, вероятность, все вероятности)
+    Предсказывает тональность одного сообщения.
+
+    :return: кортеж (метка класса, уверенность, словарь вероятностей)
     """
-    # Предобрабатываем текст
-    cleaned_text = preprocess_text(text)
+    if not isinstance(text, str) or not text.strip():
+        return "undefined", 0.0, {}
 
-    # Векторизуем
-    sequence = texts_to_sequences(tokenizer, [cleaned_text])
+    representation = (meta or {}).get("representation", "wordforms")
+    processed = prepare_corpus([text], representation)[0]
+    features = vectorizer.transform([processed])
 
-    # Получаем предсказание
-    predictions = model.predict(sequence, verbose=0)[0]
-    predicted_class = np.argmax(predictions)
-    confidence = predictions[predicted_class]
+    proba = _predict_proba(model, features)[0]
+    prediction = int(np.argmax(proba))
 
-    # Получаем метку класса (positive, negative, neutral)
-    label = ID_TO_LABEL.get(predicted_class, f"Class_{predicted_class}")
+    label = ID_TO_LABEL.get(prediction, "undefined")
+    prob_dict = {
+        ID_TO_LABEL.get(i, str(i)): float(p) for i, p in enumerate(proba)
+    }
+    return label, float(proba[prediction]), prob_dict
 
-    return label, confidence, predictions
+
+def predict_batch(model, vectorizer, texts, meta=None):
+    """Пакетное предсказание тональности для списка сообщений."""
+    if not texts:
+        return []
+
+    representation = (meta or {}).get("representation", "wordforms")
+    processed = prepare_corpus(texts, representation)
+    features = vectorizer.transform(processed)
+    proba = _predict_proba(model, features)
+
+    results = []
+    for text, row in zip(texts, proba):
+        prediction = int(np.argmax(row))
+        results.append({
+            "text": text,
+            "label": ID_TO_LABEL.get(prediction, "undefined"),
+            "confidence": float(row[prediction]),
+            "probabilities": {
+                ID_TO_LABEL.get(i, str(i)): float(p) for i, p in enumerate(row)
+            },
+        })
+    return results
 
 
-def evaluate_model_detailed(model, X_test, y_test):
+def evaluate_on_dataset(model, vectorizer, texts, labels, meta=None):
     """
-    Проводит детальную оценку модели на тестовой выборке.
-    Вычисляет: accuracy, precision, recall, F1, confusion matrix.
+    Оценивает качество модели на размеченной выборке.
+    Применяется для проверки на реальных сообщениях об университете.
     """
-    print("\n" + "=" * 60)
-    print("ДЕТАЛЬНАЯ ОЦЕНКА КАЧЕСТВА МОДЕЛИ")
-    print("=" * 60)
+    representation = (meta or {}).get("representation", "wordforms")
+    processed = prepare_corpus(texts, representation)
+    features = vectorizer.transform(processed)
+    proba = _predict_proba(model, features)
+    predicted = np.argmax(proba, axis=1)
 
-    # Получаем предсказания
-    y_pred_probs = model.predict(X_test, verbose=0)
-    y_pred = np.argmax(y_pred_probs, axis=1)
+    names = [ID_TO_LABEL[i] for i in sorted(ID_TO_LABEL)]
+    accuracy = accuracy_score(labels, predicted)
+    report = classification_report(labels, predicted, target_names=names, digits=4)
+    matrix = confusion_matrix(labels, predicted)
 
-    # Вычисляем метрики
-    accuracy = accuracy_score(y_test, y_pred)
-    report = classification_report(y_test, y_pred, target_names=["negative", "neutral", "positive"])
-    conf_matrix = confusion_matrix(y_test, y_pred)
-
-    # Выводим результаты
-    print(f"\n Accuracy: {accuracy:.4f} ({accuracy * 100:.2f}%)")
-    print(f"\n Classification Report:")
+    print(f"Accuracy: {accuracy:.4f} ({accuracy * 100:.2f}%)")
     print(report)
-    print(f" Confusion Matrix:")
-    print(conf_matrix)
+    print("Матрица ошибок:")
+    print(matrix)
 
-    # Сохраняем отчёт в файл
-    save_evaluation_report(accuracy, report, conf_matrix)
-
-    return accuracy, report, conf_matrix
-
-
-def save_evaluation_report(accuracy, report, conf_matrix):
-    """
-    Сохраняет подробный отчёт об оценке в текстовый файл.
-    """
-    report_path = os.path.join(MODELS_DIR, "evaluation_report.txt")
-
-    with open(report_path, "w", encoding="utf-8") as f:
-        f.write("=" * 60 + "\n")
-        f.write("ОТЧЁТ ОБ ОЦЕНКЕ КАЧЕСТВА МОДЕЛИ\n")
-        f.write("=" * 60 + "\n\n")
-        f.write(f"Accuracy: {accuracy:.4f} ({accuracy * 100:.2f}%)\n\n")
-        f.write("Classification Report:\n")
-        f.write(report + "\n\n")
-        f.write("Confusion Matrix:\n")
-        f.write(str(conf_matrix) + "\n")
-
-    print(f"\n Отчёт сохранён: {report_path}")
-
-
-def test_single_prediction(model, tokenizer, text: str):
-    """
-    Тестирует предсказание на одном примере.
-    """
-    print("\n" + "=" * 60)
-    print("ТЕСТИРОВАНИЕ НА ОДНОМ ПРИМЕРЕ")
-    print("=" * 60)
-
-    print(f"\n Исходный текст: {text}")
-
-    label, confidence, all_probs = predict_sentiment(model, tokenizer, text)
-
-    print(f"\n Предсказанная тональность: {label}")
-    print(f" Уверенность модели: {confidence:.4f} ({confidence * 100:.2f}%)")
-    print(f"\n Все вероятности:")
-    for i, prob in enumerate(all_probs):
-        class_name = ID_TO_LABEL.get(i, f"Class_{i}")
-        print(f"   {class_name}: {prob:.4f} ({prob * 100:.2f}%)")
+    return {"accuracy": float(accuracy), "report": report, "confusion_matrix": matrix}
 
 
 def main():
-    """
-    Главная функция: загружает модель и проводит детальную оценку.
-    """
-    print("\n" + "🔍" * 30)
-    print("ЗАПУСК ОЦЕНКИ КАЧЕСТВА МОДЕЛИ")
-    print("🔍" * 30 + "\n")
+    """Демонстрация применения модели на контрольных примерах."""
+    print("=" * 70)
+    print("ПРИМЕНЕНИЕ ОБУЧЕННОЙ МОДЕЛИ")
+    print("=" * 70)
 
-    try:
-        # Загружаем модель
-        model, tokenizer = load_trained_model()
+    model, vectorizer, meta = load_trained_model()
 
-        # Тестируем на одном примере
-        test_text = "Этот университет просто замечательный! Очень доволен обучением."
-        test_single_prediction(model, tokenizer, test_text)
+    examples = [
+        "Все совпадает, качество отличное, к покупке рекомендую!",
+        "Качество плохое, пошив ужасный, ткань не соответствует фото.",
+        "Пришли за 12 дней, трек отслеживался, запаха нет.",
+        "Университет просто замечательный, очень довольна обучением!",
+        "Столовые в новом корпусе ужасные, еда холодная.",
+        "Пары отменили, пойду гулять.",
+    ]
 
-        print("\n Для полной оценки на тестовой выборке нужно запустить train.py")
-        print("   (там автоматически вызывается evaluate_model_detailed)")
-
-    except Exception as e:
-        print(f"\n Ошибка при оценке модели: {e}")
-        raise
+    for item in predict_batch(model, vectorizer, examples, meta):
+        print("-" * 70)
+        print(f"Текст: {item['text']}")
+        print(f"Тональность: {item['label']}")
+        print(f"Уверенность: {item['confidence']:.2%}")
+        probs = ", ".join(f"{k}={v:.3f}" for k, v in item["probabilities"].items())
+        print(f"Вероятности: {probs}")
 
 
 if __name__ == "__main__":

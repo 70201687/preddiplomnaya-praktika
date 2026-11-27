@@ -1,176 +1,211 @@
 """
 Модуль обучения нейронной сети.
-Загружает данные, предобрабатывает их, обучает модель и сохраняет результаты.
+Загружает данные, обучает многослойный перцептрон, оценивает качество
+и сохраняет модель, векторизатор, метрики, матрицу ошибок и кривую обучения.
 Автор: Пастухова Елизавета Владимировна
 Тема ВКР: Интеллектуальный анализ и прогноз тональности сообщений в социальных сетях
 """
 
 import os
+
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from tensorflow.keras.callbacks import EarlyStopping
-from src.dataset_utils import filter_and_remap_labels
-
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+)
 
 from src.config import (
-    DATASET_PATH, MODELS_DIR, EPOCHS, BATCH_SIZE,
-    MAX_WORDS, MAX_SEQUENCE_LENGTH, NUM_CLASSES
+    MODELS_DIR,
+    REPORTS_DIR,
+    ID_TO_LABEL,
+    MODEL_VERSION,
+    MAX_FEATURES,
+    NGRAM_RANGE,
 )
-from src.data_loader import download_dataset, load_and_inspect_data
+from src.data_loader import load_dataset
 from src.preprocessing import preprocess_text
-from src.vectorization import build_tokenizer, texts_to_sequences, save_tokenizer
+from src.vectorization import build_vectorizer, texts_to_features
 from src.model import build_model
 
 
-def load_and_prepare_data():
-    """
-    Загружает датасет, фильтрует классы и готовит данные для обучения.
-    """
-    print("=" * 60)
-    print("ШАГ 1: ЗАГРУЗКА И ПОДГОТОВКА ДАННЫХ")
-    print("=" * 60)
+def prepare_data():
+    """Загрузка, предобработка, векторизация и разделение данных."""
+    print("=" * 70)
+    print("ШАГ 1: ПОДГОТОВКА ДАННЫХ")
+    print("=" * 70)
 
-    if not os.path.exists(DATASET_PATH):
-        print(" Датасет не найден. Начинаем загрузку...")
-        if not download_dataset():
-            raise FileNotFoundError("Не удалось загрузить датасет. Проверьте ссылку в config.py")
+    df = load_dataset()
 
-    print(f" Загрузка данных из: {DATASET_PATH}")
-    # sep=None + engine='python' — автоопределение разделителя (CSV может быть с ',' или '\t')
-    df = pd.read_csv(DATASET_PATH, sep=None, engine='python')
-    print(f" Загружено строк: {len(df)}")
+    print("Предобработка текста...")
+    texts = [preprocess_text(t) for t in df["text"].tolist()]
+    labels = df["sentiment"].to_numpy()
 
-    if 'text' not in df.columns or 'sentiment' not in df.columns:
-        raise ValueError(f"Датасет должен содержать колонки 'text' и 'sentiment'. Найдены: {df.columns.tolist()}")
+    non_empty = sum(1 for t in texts if len(t.split()) > 0)
+    print(f"Непустых текстов после очистки: {non_empty} из {len(texts)}")
 
-    # Фильтрация 4-го класса и перекодировка меток в 0/1/2
-    df = filter_and_remap_labels(df)
+    print("Векторизация TF-IDF...")
+    vectorizer = build_vectorizer(texts, max_features=MAX_FEATURES)
+    X = texts_to_features(vectorizer, texts)
+    print(f"Размер матрицы признаков: {X.shape}")
 
-    texts = df['text'].astype(str).tolist()
-    labels = df['label'].astype(int).tolist()
-
-    print(" Предобработка текста...")
-    cleaned_texts = [preprocess_text(text) for text in texts]
-    print(" Предобработка завершена")
-
-    tokenizer = build_tokenizer(cleaned_texts)
-
-    print(" Векторизация текста...")
-    sequences = texts_to_sequences(tokenizer, cleaned_texts)
-    print(f" Векторизация завершена. Shape: {sequences.shape}")
-
-    print("✂ Разделение данных на train/test (80/20)...")
     X_train, X_test, y_train, y_test = train_test_split(
-        sequences, labels, test_size=0.2, random_state=42, stratify=labels
+        X, labels, test_size=0.2, random_state=42, stratify=labels
     )
-    print(f" Train: {len(X_train)} строк, Test: {len(X_test)} строк")
+    print(f"Обучающая выборка: {X_train.shape[0]}")
+    print(f"Тестовая выборка: {X_test.shape[0]}")
 
-    return X_train, X_test, y_train, y_test, tokenizer
+    majority = np.bincount(y_test).max() / len(y_test)
+    print(f"Базовый уровень (мажоритарный класс): {majority:.4f}")
+
+    return X_train, X_test, y_train, y_test, vectorizer
 
 
-def train_model(X_train, y_train, X_test, y_test):
-    """
-    Обучает нейронную сеть на подготовленных данных.
-    Возвращает: обученная модель, история обучения
-    """
-    print("\n" + "=" * 60)
-    print("ШАГ 2: ОБУЧЕНИЕ МОДЕЛИ")
-    print("=" * 60)
+def train(X_train, y_train):
+    """Обучение нейронной сети."""
+    print()
+    print("=" * 70)
+    print(f"ШАГ 2: ОБУЧЕНИЕ НЕЙРОННОЙ СЕТИ (версия {MODEL_VERSION})")
+    print("=" * 70)
 
-    # Создаём модель
     model = build_model()
-
-    # Настраиваем раннюю остановку (чтобы не переобучаться)
-    early_stopping = EarlyStopping(
-        monitor='val_loss',
-        patience=3,
-        restore_best_weights=True
-    )
-
-    # Обучаем модель
-    print(f" Начинаем обучение на {EPOCHS} эпохах...")
-    history = model.fit(
-        X_train, y_train,
-        epochs=EPOCHS,
-        batch_size=BATCH_SIZE,
-        validation_data=(X_test, y_test),
-        callbacks=[early_stopping],
-        verbose=1
-    )
-
-    print(" Обучение завершено!")
-
-    return model, history
+    model.fit(X_train, y_train)
+    print("Обучение завершено.")
+    return model
 
 
-def evaluate_model(model, X_test, y_test):
-    """
-    Оценивает качество модели на тестовой выборке.
-    """
-    print("\n" + "=" * 60)
-    print("ШАГ 3: ОЦЕНКА КАЧЕСТВА МОДЕЛИ")
-    print("=" * 60)
+def evaluate(model, X_test, y_test):
+    """Оценка качества и сохранение артефактов для отчёта."""
+    print()
+    print("=" * 70)
+    print("ШАГ 3: ОЦЕНКА КАЧЕСТВА")
+    print("=" * 70)
 
-    loss, accuracy = model.evaluate(X_test, y_test, verbose=0)
+    y_pred = model.predict(X_test)
+    names = [ID_TO_LABEL[i] for i in sorted(ID_TO_LABEL)]
 
-    print(f" Результаты на тестовой выборке:")
-    print(f"   Accuracy: {accuracy:.4f} ({accuracy * 100:.2f}%)")
-    print(f"   Loss: {loss:.4f}")
+    acc = accuracy_score(y_test, y_pred)
+    f1_macro = f1_score(y_test, y_pred, average="macro")
+    f1_weighted = f1_score(y_test, y_pred, average="weighted")
 
-    if accuracy >= 0.70:
-        print(f" Целевой показатель Accuracy ≥ 70% ДОСТИГНУТ!")
+    print(f"Accuracy:     {acc:.4f} ({acc * 100:.2f}%)")
+    print(f"F1-macro:     {f1_macro:.4f}")
+    print(f"F1-weighted:  {f1_weighted:.4f}")
+    print()
+
+    report = classification_report(y_test, y_pred, target_names=names, digits=4)
+    print(report)
+
+    cm = confusion_matrix(y_test, y_pred)
+    print("Матрица ошибок (строки - истинный класс, столбцы - предсказанный):")
+    print(cm)
+
+    if acc >= 0.70:
+        print("Целевой показатель Accuracy >= 70% ДОСТИГНУТ.")
     else:
-        print(f"⚠ Целевой показатель Accuracy ≥ 70% НЕ ДОСТИГНУТ. Требуется улучшение модели.")
+        print("Целевой показатель Accuracy >= 70% НЕ достигнут.")
 
-    return accuracy
+    report_path = os.path.join(REPORTS_DIR, f"classification_report_v{MODEL_VERSION}.txt")
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(f"Model version: {MODEL_VERSION}\n")
+        f.write(f"Accuracy: {acc:.4f}\n")
+        f.write(f"F1-macro: {f1_macro:.4f}\n")
+        f.write(f"F1-weighted: {f1_weighted:.4f}\n\n")
+        f.write(report)
+        f.write("\nConfusion matrix:\n")
+        f.write(str(cm))
+    print(f"Отчёт сохранён: {report_path}")
+
+    cm_path = os.path.join(REPORTS_DIR, f"confusion_matrix_v{MODEL_VERSION}.csv")
+    pd.DataFrame(cm, index=names, columns=names).to_csv(cm_path, encoding="utf-8-sig")
+    print(f"Матрица ошибок сохранена: {cm_path}")
+
+    save_learning_curve(model)
+
+    return acc, f1_macro, f1_weighted
 
 
-def save_model(model, tokenizer, accuracy):
-    """
-    Сохраняет обученную модель и токенизатор.
-    """
-    print("\n" + "=" * 60)
+def save_learning_curve(model):
+    """Сохранение кривой обучения (требуется для отчёта)."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib не установлен, кривая обучения не построена.")
+        return
+
+    if not hasattr(model, "loss_curve_"):
+        print("У модели нет истории обучения.")
+        return
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+
+    axes[0].plot(range(1, len(model.loss_curve_) + 1), model.loss_curve_)
+    axes[0].set_xlabel("Итерация")
+    axes[0].set_ylabel("Функция потерь")
+    axes[0].set_title("Кривая обучения (loss)")
+    axes[0].grid(True)
+
+    if hasattr(model, "validation_scores_") and model.validation_scores_:
+        axes[1].plot(range(1, len(model.validation_scores_) + 1), model.validation_scores_)
+        axes[1].set_xlabel("Итерация")
+        axes[1].set_ylabel("Accuracy на валидации")
+        axes[1].set_title("Кривая качества на валидации")
+        axes[1].grid(True)
+
+    fig.tight_layout()
+    path = os.path.join(REPORTS_DIR, f"learning_curve_v{MODEL_VERSION}.png")
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"Кривая обучения сохранена: {path}")
+
+
+def save_artifacts(model, vectorizer, acc, f1_macro, f1_weighted):
+    """Сохранение модели, векторизатора и метрик."""
+    print()
+    print("=" * 70)
     print("ШАГ 4: СОХРАНЕНИЕ РЕЗУЛЬТАТОВ")
-    print("=" * 60)
+    print("=" * 70)
 
-    os.makedirs(MODELS_DIR, exist_ok=True)
+    model_path = os.path.join(MODELS_DIR, f"model{MODEL_VERSION}.pkl")
+    joblib.dump(model, model_path)
+    print(f"Модель сохранена: {model_path}")
 
-    model_path = os.path.join(MODELS_DIR, "sentiment_model.h5")
-    model.save(model_path)
-    print(f" Модель сохранена: {model_path}")
+    vectorizer_path = os.path.join(MODELS_DIR, f"vectorizer_v{MODEL_VERSION}.pkl")
+    joblib.dump(vectorizer, vectorizer_path)
+    print(f"Векторизатор сохранён: {vectorizer_path}")
 
-    save_tokenizer(tokenizer)
-
-    metrics_path = os.path.join(MODELS_DIR, "metrics.txt")
+    metrics_path = os.path.join(MODELS_DIR, f"metrics_v{MODEL_VERSION}.txt")
     with open(metrics_path, "w", encoding="utf-8") as f:
-        f.write(f"Accuracy: {accuracy:.4f}\n")
-        f.write(f"Target: 0.70\n")
-        f.write(f"Achieved: {'Yes' if accuracy >= 0.70 else 'No'}\n")
-    print(f" Метрики сохранены: {metrics_path}")
+        f.write(f"Model version: {MODEL_VERSION}\n")
+        f.write(f"Accuracy: {acc:.4f}\n")
+        f.write(f"F1-macro: {f1_macro:.4f}\n")
+        f.write(f"F1-weighted: {f1_weighted:.4f}\n")
+        f.write(f"Target Accuracy: 0.70\n")
+        f.write(f"Target achieved: {'Yes' if acc >= 0.70 else 'No'}\n")
+    print(f"Метрики сохранены: {metrics_path}")
 
 
 def main():
-    """
-    Главная функция: запускает полный пайплайн обучения.
-    """
-    print("\n" + "🚀" * 30)
-    print("ЗАПУСК ОБУЧЕНИЯ МОДЕЛИ АНАЛИЗА ТОНАЛЬНОСТИ")
-    print("🚀" * 30 + "\n")
-
+    print()
+    print("ОБУЧЕНИЕ МОДЕЛИ АНАЛИЗА ТОНАЛЬНОСТИ")
+    print()
     try:
-        X_train, X_test, y_train, y_test, tokenizer = load_and_prepare_data()
-        model, history = train_model(X_train, y_train, X_test, y_test)
-        accuracy = evaluate_model(model, X_test, y_test)
-        save_model(model, tokenizer, accuracy)
-
-        print("\n" + "🎉" * 30)
-        print("ОБУЧЕНИЕ ЗАВЕРШЕНО УСПЕШНО!")
-        print("🎉" * 30 + "\n")
-
-    except Exception as e:
-        print(f"\n Ошибка в процессе обучения: {e}")
-        raise
+        X_train, X_test, y_train, y_test, vectorizer = prepare_data()
+        model = train(X_train, y_train)
+        acc, f1_macro, f1_weighted = evaluate(model, X_test, y_test)
+        save_artifacts(model, vectorizer, acc, f1_macro, f1_weighted)
+        print()
+        print("ПАЙПЛАЙН ЗАВЕРШЁН.")
+    except Exception as exc:
+        print(f"Ошибка: {type(exc).__name__}: {exc}")
+        import traceback
+        traceback.print_exc()
 
 
 if __name__ == "__main__":

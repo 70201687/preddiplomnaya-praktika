@@ -1,0 +1,6 @@
+Model version: 1
+Algorithm: mlp
+Accuracy: 0.7559
+F1-macro: 0.7590
+Target Accuracy: 0.70
+Target achieved: Yes

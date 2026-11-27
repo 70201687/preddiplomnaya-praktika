@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "algorithm": "ensemble",
+  "representation": "wordforms",
+  "analyzer": "word",
+  "ngram": [
+    1,
+    2
+  ],
+  "max_features": 15000,
+  "accuracy": 0.7595,
+  "f1_macro": 0.7619,
+  "labels": {
+    "0": "negative",
+    "1": "neutral",
+    "2": "positive"
+  }
+}

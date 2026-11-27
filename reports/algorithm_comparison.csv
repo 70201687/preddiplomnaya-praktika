@@ -1,0 +1,5 @@
+﻿key,accuracy,f1_macro,f1_negative,f1_neutral,f1_positive,train_seconds
+mlp,0.7559,0.759,0.7238,0.6779,0.8754,0.0
+logreg,0.7541,0.7554,0.7283,0.6606,0.8774,2.8
+linear_svm,0.7446,0.745,0.7185,0.6425,0.874,2.8
+ensemble,0.7595,0.7619,0.7308,0.6754,0.8797,0.0

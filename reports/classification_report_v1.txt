@@ -1,0 +1,20 @@
+Model version: 1
+Algorithm: mlp
+Representation: wordforms
+Accuracy: 0.7559
+F1-macro: 0.7590
+
+              precision    recall  f1-score   support
+
+    negative     0.7723    0.6810    0.7238      6000
+     neutral     0.6248    0.7408    0.6779      6000
+    positive     0.9071    0.8458    0.8754      6000
+
+    accuracy                         0.7559     18000
+   macro avg     0.7680    0.7559    0.7590     18000
+weighted avg     0.7680    0.7559    0.7590     18000
+
+Confusion matrix:
+[[4086 1835   79]
+ [1114 4445  441]
+ [  91  834 5075]]

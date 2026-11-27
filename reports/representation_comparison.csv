@@ -1,0 +1,4 @@
+﻿key,title,representation,analyzer,ngram,features,iterations,prep_seconds,fit_seconds,accuracy,f1_macro,f1_negative,f1_neutral,f1_positive,is_baseline
+V1_wordforms_word,"V1: словоформы, словесные 1-2 граммы, 15000 признаков",wordforms,word,"(1, 2)",15000,10,0.8,157.0,0.7559,0.759,0.7238,0.6779,0.8754,True
+V2_lemmas_word,"V2: леммы, словесные 1-2 граммы, 15000 признаков",lemmas,word,"(1, 2)",15000,10,5.3,163.1,0.7554,0.7585,0.7243,0.6751,0.8763,False
+V3_wordforms_char,"V3: словоформы, символьные 3-5 граммы, 50000 признаков",wordforms,char_wb,"(3, 5)",50000,10,0.8,543.1,0.7507,0.7532,0.7264,0.6657,0.8674,False

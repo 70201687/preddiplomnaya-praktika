@@ -1,42 +1,43 @@
 """
 Модуль конфигурации проекта.
-Здесь хранятся все глобальные настройки, пути и гиперпараметры.
+Хранит пути, параметры датасета и гиперпараметры модели.
 Автор: Пастухова Елизавета Владимировна
 Тема ВКР: Интеллектуальный анализ и прогноз тональности сообщений в социальных сетях
 """
 
 import os
 
-# Базовые пути
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 MODELS_DIR = os.path.join(BASE_DIR, "models")
+REPORTS_DIR = os.path.join(BASE_DIR, "reports")
 
-# Создаем папки, если их нет
-os.makedirs(DATA_DIR, exist_ok=True)
-os.makedirs(MODELS_DIR, exist_ok=True)
+for _d in (DATA_DIR, MODELS_DIR, REPORTS_DIR):
+    os.makedirs(_d, exist_ok=True)
 
-# Параметры датасета
-# ВАЖНО: Сюда нужно будет вставить прямую ссылку на CSV-файл с Kaggle или GitHub
-DATASET_URL = "https://raw.githubusercontent.com/searayeah/russian-sentiment-emotion-datasets/main/RuSentiment/rusentiment_preselected_posts.csv"
-DATASET_PATH = os.path.join(DATA_DIR, "rusentiment.csv")
+# Основной источник: RuReviews (Smetanin, Komarov, 2019)
+# Официальный репозиторий: https://github.com/sismetanin/rureviews
+DATASET_URLS = [
+    "https://raw.githubusercontent.com/sismetanin/rureviews/master/women-clothing-accessories.3-class.balanced.csv",
+    "https://raw.githubusercontent.com/searayeah/russian-sentiment-emotion-datasets/main/RuReviews/women-clothing-accessories.3-class.balanced.csv",
+]
 
-# Параметры предобработки
-MAX_WORDS = 10000        # Максимальный размер словаря
-MAX_SEQUENCE_LENGTH = 150  # Максимальная длина текста в словах
+DATASET_PATH = os.path.join(DATA_DIR, "rureviews.csv")
+DATASET_NAME = "RuReviews (women clothing and accessories, 3-class balanced)"
 
-# Параметры модели
-NUM_CLASSES = 3          # Позитивный, Негативный, Нейтральный
-EMBEDDING_DIM = 128      # Размерность векторного представления слова
-LEARNING_RATE = 0.001    # Скорость обучения оптимизатора
-EPOCHS = 10              # Количество эпох для тестов (потом увеличим)
-BATCH_SIZE = 32
+NUM_CLASSES = 3
 
-# Словарь для преобразования ID класса в название
 ID_TO_LABEL = {
-    0: "negative",   # Негативная тональность
-    1: "neutral",    # Нейтральная тональность
-    2: "positive"    # Позитивная тональность
+    0: "negative",
+    1: "neutral",
+    2: "positive"
 }
 
 LABEL_TO_ID = {v: k for k, v in ID_TO_LABEL.items()}
+
+# Параметры векторизации
+MAX_FEATURES = 15000
+NGRAM_RANGE = (1, 2)
+
+# Версия сохраняемой модели (для сравнения model1 / model2)
+MODEL_VERSION = 1

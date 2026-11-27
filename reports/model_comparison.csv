@@ -1,0 +1,5 @@
+﻿key,title,max_features,ngram,hidden,alpha,learning_rate,iterations,train_seconds,accuracy,f1_macro,f1_negative,f1_neutral,f1_positive,is_baseline
+model1_baseline,"Model 1: базовая (15000, uni+bi, 128-64, alpha=1e-4)",15000,"(1, 2)","(128, 64)",0.0001,0.001,10,160.2,0.7559,0.759,0.7238,0.6779,0.8754,True
+cand_A,"Кандидат A: 30000, uni+bi, 128-64, alpha=1e-3, lr=5e-4",30000,"(1, 2)","(128, 64)",0.001,0.0005,10,319.4,0.7575,0.7575,0.7402,0.6518,0.8804,False
+cand_B,"Кандидат B: 30000, uni+bi, 256-128, alpha=1e-3, lr=5e-4",30000,"(1, 2)","(256, 128)",0.001,0.0005,10,584.7,0.7547,0.755,0.7373,0.6487,0.8789,False
+cand_C,"Кандидат C: 40000, uni, 128-64, alpha=1e-3, lr=5e-4",40000,"(1, 1)","(128, 64)",0.001,0.0005,10,233.1,0.7448,0.7468,0.7172,0.6555,0.8679,False

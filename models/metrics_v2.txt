@@ -1,0 +1,6 @@
+Model version: 2
+Algorithm: ensemble
+Accuracy: 0.7595
+F1-macro: 0.7619
+Target Accuracy: 0.70
+Target achieved: Yes
