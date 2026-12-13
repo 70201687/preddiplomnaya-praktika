@@ -17,15 +17,15 @@ print("\n[1] Загрузка данных...")
 
 # MOOCs отзывы
 df_moocs = pd.read_csv('moocs_for_training.csv', encoding='utf-8-sig')
-print(f"  ✅ MOOCs: {len(df_moocs)} строк")
+print(f"   MOOCs: {len(df_moocs)} строк")
 
 # SentiRuEval
 df_senti = pd.read_csv('data/sentirueval_clean.csv', encoding='utf-8-sig')
-print(f"  ✅ SentiRuEval: {len(df_senti)} строк")
+print(f"   SentiRuEval: {len(df_senti)} строк")
 
 # Объединяем
 df_all = pd.concat([df_moocs, df_senti], ignore_index=True)
-print(f"  📊 Всего: {len(df_all)} строк")
+print(f"   Всего: {len(df_all)} строк")
 
 # Очистка
 df_all = df_all.dropna(subset=['text', 'true_label'])
@@ -70,7 +70,7 @@ model = MLPClassifier(
 )
 print("  Обучение...")
 model.fit(X_tr, y_train)
-print(f"  ✅ Итераций: {model.n_iter_}")
+print(f"   Итераций: {model.n_iter_}")
 
 # === ШАГ 5: Тестирование ===
 print("\n[5] Метрики на объединённом тесте...")
@@ -94,7 +94,7 @@ y_pred_target = model.predict(X_target)
 acc_target = accuracy_score(y_true_target, y_pred_target)
 f1_target = f1_score(y_true_target, y_pred_target, average='macro')
 
-print(f"  ✅ Записей: {len(df_target)}")
+print(f"  Записей: {len(df_target)}")
 print(f"  >>> Accuracy на МУИВ: {acc_target:.4f}")
 print(f"  >>> F1-macro на МУИВ: {f1_target:.4f}")
 print("\n  Classification Report:")
@@ -125,9 +125,9 @@ meta = {
 with open('models/model3_meta.json', 'w', encoding='utf-8') as f:
     json.dump(meta, f, ensure_ascii=False, indent=2)
 
-print("  ✅ models/model3.pkl")
-print("  ✅ models/vectorizer_v3.pkl")
-print("  ✅ models/model3_meta.json")
+print("   models/model3.pkl")
+print("   models/vectorizer_v3.pkl")
+print("   models/model3_meta.json")
 
 print("\n" + "=" * 60)
 print("ГОТОВО! Теперь перезапусти Streamlit.")

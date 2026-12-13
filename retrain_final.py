@@ -136,7 +136,7 @@ for tf in target_files:
         acc_t = accuracy_score(y_true_t, y_pred_t)
         f1_t = f1_score(y_true_t, y_pred_t, average='macro')
 
-        print(f"\n  ✅ Файл: {tf} ({len(df_t)} записей)")
+        print(f"\n   Файл: {tf} ({len(df_t)} записей)")
         print(f"  >>> Accuracy на МУИВ: {acc_t:.4f}")
         print(f"  >>> F1-macro на МУИВ: {f1_t:.4f}")
         print("\n  Classification Report на целевом домене:")
@@ -150,4 +150,4 @@ for tf in target_files:
         continue
 
 if not target_loaded:
-    print("\n  ⚠️ Не удалось загрузить целевой домен.")
+    print("\n   Не удалось загрузить целевой домен.")
